@@ -1,0 +1,370 @@
+// ---------------------------------------------------------------------------
+// FaithGate — data model
+//
+// The schema is deliberately portable: no enums, no native array/JSON column
+// types, no database-specific attributes. That means the exact same file works
+// on SQLite (the zero-setup default) and on Postgres — to switch, change
+// `provider` below to "postgresql" and point DATABASE_URL at your instance.
+// Fields that would be enums are plain strings with the allowed values listed
+// in a comment and validated in `src/lib/` with zod.
+// ---------------------------------------------------------------------------
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ===========================================================================
+// Scripture text (public domain KJV, loaded by prisma/seed.ts)
+// ===========================================================================
+
+model Book {
+  id           Int    @id // 1–66, canonical order
+  name         String // "1 Corinthians"
+  slug         String @unique // "1-corinthians" — used in reader URLs
+  abbrev       String // "1Co"
+  testament    String // "OT" | "NT"
+  chapterCount Int
+
+  verses       Verse[]
+  chapterReads ChapterRead[]
+  highlights   Highlight[]
+  bookmarks    Bookmark[]
+  notes        Note[]
+  posts        Post[]
+}
+
+model Verse {
+  id      Int    @id @default(autoincrement())
+  bookId  Int
+  chapter Int
+  number  Int
+  text    String
+
+  book Book @relation(fields: [bookId], references: [id], onDelete: Cascade)
+
+  @@unique([bookId, chapter, number])
+  @@index([bookId, chapter])
+}
+
+// ===========================================================================
+// Accounts
+// ===========================================================================
+
+model User {
+  id           String @id @default(cuid())
+  email        String @unique
+  name         String
+  passwordHash String
+
+  // Light-touch profile — an emoji avatar keeps the app friendly without
+  // needing file uploads or an image CDN.
+  avatarEmoji String @default("🕊️")
+  bio         String @default("")
+
+  // IANA timezone (e.g. "America/New_York"). Streaks are computed against the
+  // user's own local calendar day, not the server's.
+  timezone String @default("UTC")
+
+  // Preferences
+  shareActivity     Boolean @default(true) // surface my reading/highlights in the community feed
+  dailyReminderHour Int? // 0–23, local time; null = reminders off
+
+  createdAt DateTime @default(now())
+
+  streak       Streak?
+  readingDays  ReadingDay[]
+  chapterReads ChapterRead[]
+  highlights   Highlight[]
+  bookmarks    Bookmark[]
+  notes        Note[]
+  tags         Tag[]
+  plans        UserPlan[]
+  posts        Post[]
+  comments     Comment[]
+  reactions    Reaction[]
+  achievements Achievement[]
+}
+
+// ===========================================================================
+// Reading progress & streaks
+// ===========================================================================
+
+/// One row per user. Denormalised streak counters so the header badge is a
+/// single indexed lookup instead of an aggregate over ReadingDay.
+model Streak {
+  userId        String @id
+  currentStreak Int    @default(0)
+  longestStreak Int    @default(0)
+  totalDaysRead Int    @default(0)
+
+  /// Local calendar date (YYYY-MM-DD) of the most recent qualifying activity.
+  /// Stored as a string precisely because "the day it was for that user" is a
+  /// calendar fact, not an instant — this avoids all timezone drift.
+  lastReadDate String?
+
+  /// Grace days that absorb a single missed day (earned every 7-day streak,
+  /// capped in src/lib/streak.ts). Keeps a long streak from dying to one busy day.
+  freezesRemaining Int @default(0)
+
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+/// One row per user per local day on which they read. Powers the streak
+/// calculation and the activity heatmap.
+model ReadingDay {
+  id           String   @id @default(cuid())
+  userId       String
+  date         String // YYYY-MM-DD in the user's timezone
+  chapterCount Int      @default(0)
+  createdAt    DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, date])
+  @@index([userId, date])
+}
+
+/// Every distinct chapter a user has finished, for per-book completion bars.
+model ChapterRead {
+  id      String   @id @default(cuid())
+  userId  String
+  bookId  Int
+  chapter Int
+  readAt  DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  book Book @relation(fields: [bookId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, bookId, chapter])
+  @@index([userId, readAt])
+}
+
+// ===========================================================================
+// Study: highlights, bookmarks, notes
+// ===========================================================================
+
+model Highlight {
+  id        String   @id @default(cuid())
+  userId    String
+  bookId    Int
+  chapter   Int
+  verse     Int
+  color     String   @default("amber") // amber | rose | sky | emerald | violet
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  book Book @relation(fields: [bookId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, bookId, chapter, verse])
+  @@index([userId, createdAt])
+}
+
+model Bookmark {
+  id        String   @id @default(cuid())
+  userId    String
+  bookId    Int
+  chapter   Int
+  verse     Int      @default(0) // 0 = the whole chapter is bookmarked
+  label     String   @default("")
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  book Book @relation(fields: [bookId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, bookId, chapter, verse])
+}
+
+model Note {
+  id     String @id @default(cuid())
+  userId String
+
+  // A note may be anchored to a passage or stand alone (a free-form journal
+  // entry), so the scripture reference fields are all optional.
+  bookId     Int?
+  chapter    Int?
+  verseStart Int?
+  verseEnd   Int?
+
+  title String @default("")
+  body  String
+
+  isPublic Boolean @default(false) // may be shared to the community feed
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  book  Book?     @relation(fields: [bookId], references: [id], onDelete: SetNull)
+  tags  NoteTag[]
+  posts Post[]
+
+  @@index([userId, updatedAt])
+}
+
+/// User-scoped tags — the organising layer over notes ("prayer", "sermon prep").
+model Tag {
+  id     String @id @default(cuid())
+  userId String
+  name   String
+  color  String @default("amber")
+
+  user  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  notes NoteTag[]
+
+  @@unique([userId, name])
+}
+
+model NoteTag {
+  noteId String
+  tagId  String
+
+  note Note @relation(fields: [noteId], references: [id], onDelete: Cascade)
+  tag  Tag  @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([noteId, tagId])
+}
+
+// ===========================================================================
+// Reading plans
+// ===========================================================================
+
+model Plan {
+  id          String @id @default(cuid())
+  slug        String @unique
+  title       String
+  subtitle    String
+  description String
+  category    String // chronological | new-testament | topical | devotional | whole-bible
+  emoji       String @default("📖")
+  dayCount    Int
+
+  days      PlanDay[]
+  userPlans UserPlan[]
+}
+
+model PlanDay {
+  id     String @id @default(cuid())
+  planId String
+  day    Int // 1-based
+  title  String
+
+  /// JSON-encoded array of passage references, e.g.
+  /// [{"bookId":40,"chapter":1},{"bookId":40,"chapter":2}]
+  /// Stored as a string so the schema stays portable across SQLite/Postgres;
+  /// parsed and validated by `parsePlanRefs()` in src/lib/plans.ts.
+  refs String
+
+  plan          Plan          @relation(fields: [planId], references: [id], onDelete: Cascade)
+  completedDays UserPlanDay[]
+
+  @@unique([planId, day])
+}
+
+model UserPlan {
+  id          String    @id @default(cuid())
+  userId      String
+  planId      String
+  startedAt   DateTime  @default(now())
+  completedAt DateTime?
+
+  user          User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan          Plan          @relation(fields: [planId], references: [id], onDelete: Cascade)
+  completedDays UserPlanDay[]
+
+  @@unique([userId, planId])
+}
+
+model UserPlanDay {
+  id          String   @id @default(cuid())
+  userPlanId  String
+  planDayId   String
+  day         Int
+  completedAt DateTime @default(now())
+
+  userPlan UserPlan @relation(fields: [userPlanId], references: [id], onDelete: Cascade)
+  planDay  PlanDay  @relation(fields: [planDayId], references: [id], onDelete: Cascade)
+
+  @@unique([userPlanId, day])
+}
+
+// ===========================================================================
+// Community
+// ===========================================================================
+
+model Post {
+  id     String @id @default(cuid())
+  userId String
+  kind   String @default("reflection") // reflection | prayer | insight
+
+  body String
+
+  // Optional scripture anchor shown as a quoted passage on the card.
+  bookId     Int?
+  chapter    Int?
+  verseStart Int?
+  verseEnd   Int?
+
+  /// Set when the post was created by sharing an existing note.
+  noteId String?
+
+  createdAt DateTime @default(now())
+
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  book      Book?      @relation(fields: [bookId], references: [id], onDelete: SetNull)
+  note      Note?      @relation(fields: [noteId], references: [id], onDelete: SetNull)
+  comments  Comment[]
+  reactions Reaction[]
+
+  @@index([createdAt])
+}
+
+model Comment {
+  id        String   @id @default(cuid())
+  postId    String
+  userId    String
+  body      String
+  createdAt DateTime @default(now())
+
+  post Post @relation(fields: [postId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([postId, createdAt])
+}
+
+/// "amen" is a like; "pray" means *I prayed for this*, which is the interaction
+/// that actually matters on a prayer request.
+model Reaction {
+  id     String @id @default(cuid())
+  postId String
+  userId String
+  kind   String @default("amen") // amen | pray
+
+  createdAt DateTime @default(now())
+
+  post Post @relation(fields: [postId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([postId, userId, kind])
+}
+
+// ===========================================================================
+// Achievements
+// ===========================================================================
+
+model Achievement {
+  id         String   @id @default(cuid())
+  userId     String
+  key        String // see ACHIEVEMENTS in src/lib/achievements.ts
+  unlockedAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, key])
+}

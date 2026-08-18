@@ -1,0 +1,142 @@
+@import "tailwindcss";
+
+/* ---------------------------------------------------------------------------
+   FaithGate design tokens.
+
+   The palette is deliberately warm — parchment, ink, candle-amber and olive —
+   so the app reads as something you'd want to sit with in the morning rather
+   than a dashboard. Everything is defined once here as CSS variables and
+   exposed to Tailwind via @theme, so `bg-surface` / `text-ink` work anywhere.
+--------------------------------------------------------------------------- */
+
+@theme {
+  /* Warm neutrals */
+  --color-parchment: #faf6ef;
+  --color-parchment-deep: #f2ebdf;
+  --color-surface: #fffdf8;
+  --color-ink: #2b2320;
+  --color-ink-soft: #5c4f47;
+  --color-muted: #857567;
+  --color-line: #e7dccb;
+
+  /* Candle amber — the primary accent */
+  --color-amber-glow: #c07f2c;
+  --color-amber-deep: #9c6420;
+  --color-amber-wash: #fdf3e2;
+
+  /* Supporting hues */
+  --color-olive: #6f7f5f;
+  --color-olive-wash: #eef2e8;
+  --color-clay: #b3624b;
+  --color-plum: #7a5a86;
+
+  /* Highlight colours available to users on a verse */
+  --color-hl-amber: #fbe6b8;
+  --color-hl-rose: #f8d9dd;
+  --color-hl-sky: #d5e6f4;
+  --color-hl-emerald: #d6ebd8;
+  --color-hl-violet: #e5dcf2;
+
+  --font-serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua",
+    Georgia, "Times New Roman", serif;
+  --font-sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, sans-serif;
+
+  --radius-xl2: 1.25rem;
+}
+
+/* Dark mode: a candlelit room, not a black void. Applied via a `dark` class on
+   <html> so the user's choice can be persisted, with the system preference as
+   the initial default (see ThemeScript in layout.tsx). */
+.dark {
+  --color-parchment: #16120e;
+  --color-parchment-deep: #100d0a;
+  --color-surface: #1f1a15;
+  --color-ink: #f0e7da;
+  --color-ink-soft: #d3c6b5;
+  --color-muted: #a2917e;
+  --color-line: #362c22;
+
+  --color-amber-glow: #e0a75e;
+  --color-amber-deep: #f0c283;
+  --color-amber-wash: #2a2015;
+
+  --color-olive: #9db089;
+  --color-olive-wash: #1e241a;
+  --color-clay: #d8836a;
+  --color-plum: #b394c0;
+
+  --color-hl-amber: #6b5320;
+  --color-hl-rose: #6d3b41;
+  --color-hl-sky: #2f4a60;
+  --color-hl-emerald: #2f4d36;
+  --color-hl-violet: #4a3c60;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  background-color: var(--color-parchment);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  /* A whisper of warmth behind the page, like light through a window. */
+  background-image: radial-gradient(
+      ellipse 80% 50% at 50% -10%,
+      color-mix(in srgb, var(--color-amber-glow) 9%, transparent),
+      transparent
+    );
+  background-attachment: fixed;
+}
+
+/* Scripture is set in a serif with generous measure and leading — the single
+   most important typographic decision in a Bible app. */
+.scripture {
+  font-family: var(--font-serif);
+  font-size: var(--reader-font-size, 1.1875rem);
+  line-height: var(--reader-line-height, 1.85);
+  letter-spacing: 0.003em;
+}
+
+/* Reader width presets, toggled from the reader settings menu. */
+.measure-comfortable { max-width: 38rem; }
+.measure-wide { max-width: 48rem; }
+
+::selection {
+  background: color-mix(in srgb, var(--color-amber-glow) 28%, transparent);
+}
+
+/* Focus ring: visible for keyboard users, never for mouse clicks. */
+:focus-visible {
+  outline: 2px solid var(--color-amber-glow);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+@keyframes rise {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.animate-rise { animation: rise 0.35s cubic-bezier(0.2, 0.7, 0.3, 1) both; }
+
+@keyframes pop {
+  0% { transform: scale(0.85); opacity: 0; }
+  60% { transform: scale(1.06); }
+  100% { transform: scale(1); opacity: 1; }
+}
+.animate-pop { animation: pop 0.4s cubic-bezier(0.2, 0.7, 0.3, 1) both; }
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Hide scrollbars on the horizontal chapter strip without losing scrollability. */
+.no-scrollbar { scrollbar-width: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
